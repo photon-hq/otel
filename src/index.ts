@@ -30,6 +30,11 @@ export {
   setLogLevel,
 } from "./logger";
 export {
+  type PhotonInsightsOptions,
+  type PhotonInsightsOtlpConfig,
+  photonInsightsOtlpConfig,
+} from "./otlp-config";
+export {
   type SanitizeUrlOptions,
   sanitizeEmail,
   sanitizeErrorMessage,

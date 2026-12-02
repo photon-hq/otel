@@ -94,7 +94,8 @@ attribute guidance, and scoped mode.
 
 | Function                                      | Description                                                                                                |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `setupOtel(options): OtelHandle`              | Boots OTLP/HTTP traces + logs + metrics. The handle exposes `getMeter()`, providers, and `shutdown()`. Pass `register: false` for scoped mode. |
+| `setupOtel(options): OtelHandle`              | Boots OTLP/HTTP traces + logs + metrics. Supports `insights: { projectId, apiKey, gatewayUrl? }` for Photon Insights. Pass `register: false` for scoped mode. |
+| `photonInsightsOtlpConfig(options)`           | Resolves Photon Insights OTLP/HTTP `tracesUrl`, `logsUrl`, and `Authorization: Bearer` headers with zero vendor span attributes. |
 | `createIsolatedOtel(options): IsolatedOtelHandle` | Creates an isolated, non-global trace + log runtime with its own endpoint, Resource, private trace carrier, and optional private Baggage carrier. Returns a new runtime on every call. |
 | `isOtelActive(): boolean`                     | Returns `true` if `setupOtel` has already run in this process.                                             |
 | `instrumentFetch(options?): FetchInstrumentation` | Low-level wrap of `globalThis.fetch` for CLIENT spans + W3C propagation. Returns `{ unpatch() }`. `setupOtel` calls this on Bun; on Node it prefers native undici. |

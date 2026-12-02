@@ -84,6 +84,22 @@ OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=https://metrics.example.com/v1/metrics
 
 These are full URLs. The package uses signal-specific endpoint values exactly as provided.
 
+## Photon Insights
+
+Pass `insights` to export traces and logs directly to Photon Insights with `Authorization: Bearer <apiKey>` and zero `photon.*` span or resource attributes:
+
+```ts
+setupOtel({
+  serviceName: "support-agent",
+  insights: {
+    projectId: process.env.PHOTON_PROJECT_ID!,
+    apiKey: process.env.PHOTON_API_KEY!,
+  },
+});
+```
+
+`gatewayUrl` defaults to `https://api.photon.codes`, targeting `${gatewayUrl}/v1/projects/${projectId}/insights/otel/v1/traces` and `/logs`. When `endpoint` or `OTEL_EXPORTER_OTLP_*` is also configured, traces and logs export to both destinations without adding vendor attributes. External OpenTelemetry SDKs can call `photonInsightsOtlpConfig({ projectId, apiKey, gatewayUrl })` directly.
+
 ## Headers
 
 Headers can be provided in code:

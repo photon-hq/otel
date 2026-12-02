@@ -42,6 +42,8 @@ import {
 import { instrumentFetchNative } from "./instrument-fetch-native";
 import { type LogLevel, setLogLevel } from "./logger";
 import {
+  type PhotonInsightsOptions,
+  photonInsightsOtlpConfig,
   resolveMetricReaderTiming,
   resolveOtlpEndpoint,
   resolveOtlpHeaders,
@@ -67,6 +69,14 @@ export interface SetupOtelOptions extends ServiceResourceOptions {
    * conflicts.
    */
   headers?: Record<string, string>;
+  /**
+   * Export traces and logs to Photon Insights
+   * (`${gatewayUrl}/v1/projects/${projectId}/insights/otel/v1/{traces,logs}`)
+   * with `Authorization: Bearer ${apiKey}` and zero `photon.*` span or resource
+   * attributes. Can be used alone or alongside `endpoint` /
+   * `OTEL_EXPORTER_OTLP_*`.
+   */
+  insights?: PhotonInsightsOptions;
   /**
    * Auto-instrument outbound `globalThis.fetch` with CLIENT spans and W3C
    * trace-context propagation. On Bun this is the only fetch instrumentation
@@ -170,9 +180,7 @@ function startFetchInstrumentation(
   option: boolean | InstrumentFetchOptions | undefined,
   register: boolean,
   hasTraces: boolean,
-  tracesEndpoint: string | undefined,
-  logsEndpoint: string | undefined,
-  metricsEndpoint: string | undefined
+  otlpEndpoints: readonly (string | undefined)[]
 ): FetchInstrumentation | undefined {
   // Scoped mode (register === false) never auto-enables: native undici can't
   // target the library's held provider, and wrapping globalThis.fetch is
@@ -182,11 +190,7 @@ function startFetchInstrumentation(
     return;
   }
   const userOptions = typeof option === "object" ? option : undefined;
-  const otlpEndpointKeys = otlpEndpointKeysOf([
-    tracesEndpoint,
-    logsEndpoint,
-    metricsEndpoint,
-  ]);
+  const otlpEndpointKeys = otlpEndpointKeysOf(otlpEndpoints);
   const ignore = (url: string): boolean => {
     const key = otlpEndpointKey(url);
     const isOtlpEndpoint = key !== undefined && otlpEndpointKeys.includes(key);
@@ -232,6 +236,9 @@ export function setupOtel(options: SetupOtelOptions): OtelHandle {
   if (typeof options.instrumentFetch === "object") {
     resolveFetchRecordOptions(options.instrumentFetch.record);
   }
+  const insights = options.insights
+    ? photonInsightsOtlpConfig(options.insights)
+    : undefined;
   if (activeHandle) {
     return activeHandle;
   }
@@ -275,16 +282,28 @@ export function setupOtel(options: SetupOtelOptions): OtelHandle {
     })
   );
 
-  const traceProcessors = tracesEndpoint
-    ? [
-        new BatchSpanProcessor(
-          new OTLPTraceExporter({
-            url: tracesEndpoint,
-            headers: traceHeaders,
-          })
-        ),
-      ]
-    : [];
+  const traceProcessors = [
+    ...(tracesEndpoint
+      ? [
+          new BatchSpanProcessor(
+            new OTLPTraceExporter({
+              url: tracesEndpoint,
+              headers: traceHeaders,
+            })
+          ),
+        ]
+      : []),
+    ...(insights && insights.tracesUrl !== tracesEndpoint
+      ? [
+          new BatchSpanProcessor(
+            new OTLPTraceExporter({
+              url: insights.tracesUrl,
+              headers: insights.headers,
+            })
+          ),
+        ]
+      : []),
+  ];
 
   const tracerProvider = new BasicTracerProvider({
     resource,
@@ -298,21 +317,37 @@ export function setupOtel(options: SetupOtelOptions): OtelHandle {
     options.instrumentFetch,
     register,
     traceProcessors.length > 0,
-    tracesEndpoint,
-    logsEndpoint,
-    metricsEndpoint
+    [
+      tracesEndpoint,
+      logsEndpoint,
+      metricsEndpoint,
+      insights?.tracesUrl,
+      insights?.logsUrl,
+    ]
   );
 
-  const logProcessors = logsEndpoint
-    ? [
-        new BatchLogRecordProcessor(
-          new OTLPLogExporter({
-            url: logsEndpoint,
-            headers: logHeaders,
-          })
-        ),
-      ]
-    : [];
+  const logProcessors = [
+    ...(logsEndpoint
+      ? [
+          new BatchLogRecordProcessor(
+            new OTLPLogExporter({
+              url: logsEndpoint,
+              headers: logHeaders,
+            })
+          ),
+        ]
+      : []),
+    ...(insights && insights.logsUrl !== logsEndpoint
+      ? [
+          new BatchLogRecordProcessor(
+            new OTLPLogExporter({
+              url: insights.logsUrl,
+              headers: insights.headers,
+            })
+          ),
+        ]
+      : []),
+  ];
 
   const loggerProvider = new SdkLoggerProvider({
     resource,

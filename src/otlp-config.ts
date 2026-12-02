@@ -7,9 +7,27 @@ export interface MetricReaderTiming {
   exportTimeoutMillis: number;
 }
 
+// biome-ignore assist/source/useSortedInterfaceMembers: required credentials precede optional gateway override.
+export interface PhotonInsightsOptions {
+  /** Photon project ID (`pho_prj_...`). */
+  projectId: string;
+  /** Project API key (`pho_sk_...`). */
+  apiKey: string;
+  /** Photon API origin. Defaults to `https://api.photon.codes`. */
+  gatewayUrl?: string;
+}
+
+export interface PhotonInsightsOtlpConfig {
+  headers: { Authorization: string };
+  logsUrl: string;
+  tracesUrl: string;
+}
+
 const DEFAULT_METRIC_EXPORT_INTERVAL_MS = 60_000;
 const DEFAULT_METRIC_EXPORT_TIMEOUT_MS = 30_000;
+const DEFAULT_PHOTON_GATEWAY_URL = "https://api.photon.codes";
 const TRAILING_SLASH = /\/$/;
+const TRAILING_SLASHES = /\/+$/;
 
 const SIGNAL_ENDPOINT_ENV = {
   logs: "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
@@ -87,5 +105,65 @@ export function resolveMetricReaderTiming(
   return {
     exportIntervalMillis,
     exportTimeoutMillis: Math.min(requestedTimeoutMillis, exportIntervalMillis),
+  };
+}
+
+export function photonInsightsOtlpConfig(
+  options: PhotonInsightsOptions
+): PhotonInsightsOtlpConfig {
+  const projectId = options.projectId.trim();
+  if (!projectId) {
+    throw new TypeError("photonInsightsOtlpConfig: projectId is required");
+  }
+  if (
+    projectId === "." ||
+    projectId === ".." ||
+    encodeURIComponent(projectId) !== projectId
+  ) {
+    throw new TypeError(
+      "photonInsightsOtlpConfig: projectId must be a valid URL path segment"
+    );
+  }
+
+  const apiKey = options.apiKey.trim();
+  if (!apiKey) {
+    throw new TypeError("photonInsightsOtlpConfig: apiKey is required");
+  }
+  const authorization = `Bearer ${apiKey}`;
+  try {
+    new Headers({ Authorization: authorization });
+  } catch {
+    throw new TypeError(
+      "photonInsightsOtlpConfig: apiKey must be a valid HTTP header value"
+    );
+  }
+
+  const rawGateway = (
+    options.gatewayUrl?.trim() || DEFAULT_PHOTON_GATEWAY_URL
+  ).replace(TRAILING_SLASHES, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(rawGateway);
+  } catch {
+    throw new TypeError(
+      "photonInsightsOtlpConfig: gatewayUrl must be a valid URL"
+    );
+  }
+  if (!(parsed.protocol === "http:" || parsed.protocol === "https:")) {
+    throw new TypeError(
+      "photonInsightsOtlpConfig: gatewayUrl must use http or https"
+    );
+  }
+  if (parsed.search || parsed.hash) {
+    throw new TypeError(
+      "photonInsightsOtlpConfig: gatewayUrl must not include query or hash"
+    );
+  }
+
+  const base = `${rawGateway}/v1/projects/${projectId}/insights/otel/v1`;
+  return {
+    tracesUrl: `${base}/traces`,
+    logsUrl: `${base}/logs`,
+    headers: { Authorization: authorization },
   };
 }
